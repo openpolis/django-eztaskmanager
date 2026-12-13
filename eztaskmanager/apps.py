@@ -13,6 +13,9 @@ class EZTaskmanagerConfig(AppConfig):
 
     name = "eztaskmanager"
     verbose_name = _("eztaskmanager")
+    # the migrations create BigAutoField keys: without this, projects whose
+    # DEFAULT_AUTO_FIELD is AutoField see a pending migration for eztaskmanager
+    default_auto_field = "django.db.models.BigAutoField"
 
     notification_handlers: Dict[str, "NotificationHandler"] = {}  # noqa: F821
 
