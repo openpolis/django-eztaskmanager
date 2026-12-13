@@ -142,6 +142,14 @@ different start-up commands. Consequently, a consolidated shared environment get
         #!/bin/bash
         python manage.py rqscheduler --verbosity=2
 
+    The scheduler must use eztaskmanager's class, which reschedules periodic tasks after each run:
+    set ``RQ = {"SCHEDULER_CLASS": "eztaskmanager.services.queues.Scheduler"}`` in the settings.
+    The system check ``eztaskmanager.E001`` stops the command if it is missing.
+    Run only one scheduler: two would enqueue every task twice.
+
+    Tasks run with the ``DEFAULT_TIMEOUT`` of their queue in ``RQ_QUEUES``; long tasks need
+    a larger value, or ``EZTASKMANAGER_JOB_TIMEOUT`` (seconds), which applies to tasks only.
+
 
 As for **Celery**, the same logic would apply,
 only the starting commands would change, using something similar to:

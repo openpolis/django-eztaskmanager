@@ -86,7 +86,15 @@ def run_management_command(task_id: int):
         task.cached_last_invocation_n_errors = report.n_log_errors
         task.cached_last_invocation_n_warnings = report.n_log_warnings
         task.cached_last_invocation_datetime = report.invocation_datetime
-        task.status = task_original_status
+
+        # the task may have been stopped or rescheduled from the admin during the run:
+        # keep its scheduling state as it is now in the database
+        current = Task.objects.filter(id=task.id).values("status", "scheduled_job_id").first()
+        if current and current["status"] != Task.STATUS_STARTED:
+            task.status = current["status"]
+            task.scheduled_job_id = current["scheduled_job_id"]
+        else:
+            task.status = task_original_status
 
         _, task.cached_next_ride = service.fetch_job_with_next_time(task)
 
@@ -95,7 +103,14 @@ def run_management_command(task_id: int):
             task.status = Task.STATUS_IDLE
             task.scheduled_job_id = None
 
-        task.save()
+        # save only what the run changes, not fields edited in the admin meanwhile
+        # (and nothing, if the task was deleted during the run)
+        if current:
+            task.save(update_fields=[
+                "status", "scheduled_job_id", "cached_next_ride",
+                "cached_last_invocation_result", "cached_last_invocation_n_errors",
+                "cached_last_invocation_n_warnings", "cached_last_invocation_datetime",
+            ])
 
         # Finally, emit notifications
         try:

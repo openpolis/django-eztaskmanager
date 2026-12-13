@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [0.6.0] - unreleased
+
+### Changed
+
+- **Periodic tasks follow the calendar** (closes #11). A periodic task runs at `scheduling + k × rate × period`, computed from the scheduling every time, so it no longer starts a few seconds later every day. Days, weeks and months follow the wall clock of `TIME_ZONE`, across daylight saving time changes; minutes and hours are counted in absolute time. A monthly task keeps the day of the scheduling, clamped to the length of shorter months (until 0.5 a month was 30 days). The recurrence is computed by `eztaskmanager.services.recurrence` and applied by the new scheduler class `eztaskmanager.services.queues.Scheduler`, which puts a periodic job back at its next occurrence every time it enqueues it; jobs no longer use rq-scheduler's `interval`.
+- A periodic task whose scheduling is in the past can be started: it is scheduled at its next occurrence. A one-off task with a scheduling in the past is still refused.
+- Periodic jobs keep their result (`result_ttl=-1`): the scheduler needs the job to reschedule it.
+- At the end of a run, `run_management_command` saves only the fields the run changes (status, scheduled job, cached results and next run) and keeps the status and scheduled job found in the database if the task was stopped or rescheduled from the admin during the run. Until 0.5 the whole task was saved with the values read at the start, undoing those changes.
+- `Task.is_periodic` is false when the repetition period is blank: until 0.5 a blank period with a rate counted as periodic.
+
+### Added
+
+- `RQ = {"SCHEDULER_CLASS": "eztaskmanager.services.queues.Scheduler"}` is **required** with RQ; the system check `eztaskmanager.E001` reports it when missing, since periodic tasks would run only once.
+- `EZTASKMANAGER_JOB_TIMEOUT`: maximum duration of a run, in seconds, for immediate and scheduled runs. When unset, the `DEFAULT_TIMEOUT` of the queue applies, as before.
+- `EZTASKMANAGER_QUEUE_NAME`: the RQ queue of the tasks (default `default`), until now fixed in the code.
+- The *week* repetition period (migration `0004`).
+- `Task.clean()` requires both repetition period and rate, or neither, and a scheduling for a periodic task.
+- Management command `reschedule_tasks` (with `--dry-run`): cancels and recreates the job of every scheduled task. **Run it once after upgrading from 0.5**, to move periodic tasks from interval jobs to calendar recurrences.
+
+### Fixed
+
+- `tests/__init__.py` now imports `test_utils`, which was not run. `test_logger` is still left out: it imports a module that does not exist (`ezmanager`).
+- README: the email notification example used the level `failure` instead of `failed` (fixed in the docs in 0.5.2).
+
 ## [0.5.3] - 2026-10-05
 
 ### Changed

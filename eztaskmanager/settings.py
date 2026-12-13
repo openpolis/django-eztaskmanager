@@ -8,6 +8,22 @@ EZTASKMANAGER_QUEUE_SERVICE_TYPE: str = getattr(
     django_project_settings, "EZTASKMANAGER_QUEUE_SERVICE_TYPE", 'RQ'
 )
 
+EZTASKMANAGER_QUEUE_NAME: str = getattr(
+    django_project_settings, "EZTASKMANAGER_QUEUE_NAME", 'default'
+)
+"""Name of the RQ queue (a key of ``RQ_QUEUES``) where tasks are enqueued and scheduled."""
+
+EZTASKMANAGER_JOB_TIMEOUT: Optional[int] = getattr(
+    django_project_settings, "EZTASKMANAGER_JOB_TIMEOUT", None
+)
+"""
+Maximum duration of a task run, in seconds; the worker kills the run after it.
+
+Applies to immediate and scheduled runs alike. When ``None``, the ``DEFAULT_TIMEOUT``
+of the queue in ``RQ_QUEUES`` applies (and RQ's own 180 seconds if that is not set).
+Use -1 for no limit.
+"""
+
 EZTASKMANAGER_BASE_URL: Optional[str] = getattr(
     django_project_settings, "EZTASKMANAGER_BASE_URL", None
 )

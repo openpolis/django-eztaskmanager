@@ -2,6 +2,7 @@ import re
 from io import StringIO
 
 from django.apps import apps
+from django.core.exceptions import ValidationError
 from django.core.management import load_command_class
 from django.db import models
 from django.utils import timezone
@@ -199,6 +200,7 @@ class Task(models.Model):
         (REPETITION_PERIOD_MINUTE, "MINUTE"),
         (REPETITION_PERIOD_HOUR, "HOUR"),
         (REPETITION_PERIOD_DAY, "DAY"),
+        (REPETITION_PERIOD_WEEK, "WEEK"),
         (REPETITION_PERIOD_MONTH, "MONTH"),
     )
 
@@ -256,7 +258,19 @@ class Task(models.Model):
     @property
     def is_periodic(self):
         """A periodic task is such only if both repetition period and rate are set."""
-        return self.repetition_period is not None and self.repetition_rate is not None
+        return bool(self.repetition_period) and bool(self.repetition_rate)
+
+    def clean(self):
+        """Repetition period and rate go together, and need a scheduling to start from."""
+        super().clean()
+        if bool(self.repetition_period) != bool(self.repetition_rate):
+            raise ValidationError(
+                _("Set both the repetition period and the repetition rate, or neither.")
+            )
+        if self.is_periodic and not self.scheduling:
+            raise ValidationError(
+                {"scheduling": _("A periodic task needs an initial scheduling.")}
+            )
 
     note = models.TextField(
         blank=True, null=True, help_text=_("A note on how this task is used.")

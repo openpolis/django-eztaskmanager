@@ -10,11 +10,15 @@ The abstract TaskQueueService class is the interface each class has to implement
 import datetime
 import logging
 from abc import ABC, abstractmethod
+from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from eztaskmanager.settings import EZTASKMANAGER_QUEUE_SERVICE_TYPE
+from eztaskmanager.settings import (EZTASKMANAGER_JOB_TIMEOUT,
+                                    EZTASKMANAGER_QUEUE_NAME,
+                                    EZTASKMANAGER_QUEUE_SERVICE_TYPE)
 from ..models import Task
 
 logger = logging.getLogger(__name__)
@@ -43,27 +47,81 @@ class TaskQueueException(Exception):
 # conditional import
 try:
     import django_rq
+    from django_rq.queues import DjangoScheduler
+    from rq_scheduler.utils import to_unix
+
+    from eztaskmanager.services import recurrence
+
+    class Scheduler(DjangoScheduler):
+        """
+        The rq-scheduler scheduler, with the calendar recurrences of periodic tasks.
+
+        Periodic tasks are scheduled as one-shot jobs carrying their recurrence
+        (anchor, period, rate, time zone) in the job's meta: every time the
+        scheduler moves such a job to the queue, it puts it back at the next
+        occurrence computed from the anchor (see ``eztaskmanager.services.recurrence``).
+        Unlike rq-scheduler's interval jobs, the schedule does not drift and follows
+        daylight saving time.
+
+        The scheduler process must use this class: set
+        ``RQ = {"SCHEDULER_CLASS": "eztaskmanager.services.queues.Scheduler"}``
+        in the Django settings (the system check ``eztaskmanager.E001`` verifies it).
+        """
+
+        def enqueue_job(self, job):
+            """Move the job to its queue, and reschedule it if it is recurrent."""
+            super().enqueue_job(job)
+            meta = job.meta.get(recurrence.META_KEY)
+            if meta:
+                next_time = recurrence.next_from_meta(meta, after=timezone.now())
+                self.connection.zadd(self.scheduled_jobs_key, {job.id: to_unix(next_time)})
+                self.log.debug(f"Rescheduled {job.id} at {next_time.isoformat()}")
 
     class RQTaskQueueService(TaskQueueService):
         """
         A subclass of TaskQueueService that manages tasks using RQ (Redis Queue).
 
         Attributes:
-            queue (Queue): The default RQ queue.
+            queue (Queue): The RQ queue named by ``EZTASKMANAGER_QUEUE_NAME``.
+            scheduler (Scheduler): The scheduler of that queue.
 
         Methods:
-            - add(task, at=None): Enqueues a task to be executed either immediately or at a specific time.
+            - add(task): Enqueues a task to be executed either immediately or at its scheduling.
             - remove(task): Cancels a task if it is currently in the queue.
 
         """
 
         def __init__(self):
-            self.queue = django_rq.get_queue('default')
-            self.scheduler = django_rq.get_scheduler('default', interval=60)
+            self.queue = django_rq.get_queue(EZTASKMANAGER_QUEUE_NAME)
+            self.scheduler = django_rq.get_scheduler(EZTASKMANAGER_QUEUE_NAME, interval=60)
+
+        @property
+        def job_timeout(self):
+            """Timeout of task runs; None lets the queue's DEFAULT_TIMEOUT apply."""
+            return EZTASKMANAGER_JOB_TIMEOUT
+
+        @staticmethod
+        def _time_zone_name():
+            return getattr(settings, "TIME_ZONE", None) or "UTC"
+
+        def next_periodic_time(self, task, after=None):
+            """First occurrence of a periodic task after ``after`` (default: now), in UTC."""
+            return recurrence.next_occurrence(
+                anchor=task.scheduling,
+                period=task.repetition_period,
+                rate=task.repetition_rate,
+                after=after or timezone.now(),
+                tz=ZoneInfo(self._time_zone_name()),
+            )
 
         def add(self, task: Task):
             """
             Add the task to the Redis queue.
+
+            A task without scheduling is enqueued for immediate execution.
+            A task with a scheduling runs once at that time, or, if periodic, at
+            ``scheduling + k * rate * period``: a periodic task whose scheduling
+            is in the past starts at its next occurrence.
 
             If the task already has a scheduled_job_id, the existing job will be
             cancelled before creating a new one to prevent duplicate scheduling.
@@ -81,7 +139,7 @@ try:
             """
             from eztaskmanager.services import run_management_command
 
-            if task.scheduling and task.scheduling_utc < timezone.now():
+            if task.scheduling and not task.is_periodic and task.scheduling_utc < timezone.now():
                 raise TaskQueueException(_("It is not possible to schedule tasks in the past"))
 
             # Prevent duplicate scheduling - cancel existing job if present
@@ -112,18 +170,26 @@ try:
             try:
                 if task.scheduling:
                     if task.is_periodic:
-                        # schedule execution at a point in time, with periodicity
+                        # schedule at the next occurrence; the Scheduler class
+                        # reschedules the job after each run, from the recurrence in its meta
                         rq_job = self.scheduler.schedule(
-                            task.scheduling_utc,
+                            self.next_periodic_time(task),
                             run_management_command, [task.id],
-                            interval=task.interval_in_seconds,
-                            result_ttl=int(1.5 * task.interval_in_seconds)
+                            timeout=self.job_timeout,
+                            result_ttl=-1,
+                            meta={
+                                recurrence.META_KEY: recurrence.recurrence_meta(
+                                    task.scheduling, task.repetition_period,
+                                    task.repetition_rate, self._time_zone_name()
+                                )
+                            },
                         )
                     else:
-                        # schedule execution at a point in time, with periodicity
+                        # schedule execution at a point in time, without periodicity
                         rq_job = self.scheduler.enqueue_at(
                             task.scheduling_utc,
-                            run_management_command, task.id
+                            run_management_command, task.id,
+                            timeout=self.job_timeout,
                         )
                     task.scheduled_job_id = rq_job.id
                     task.status = Task.STATUS_SCHEDULED
@@ -131,7 +197,9 @@ try:
                     task.save()
                 else:
                     # enqueue for immediate execution
-                    rq_job = self.queue.enqueue(run_management_command, task.id)
+                    rq_job = self.queue.enqueue(
+                        run_management_command, task.id, job_timeout=self.job_timeout
+                    )
                 return rq_job
             except Exception as e:
                 raise TaskQueueException(_(f"Failed to add task: {e}")) from e
