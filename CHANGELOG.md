@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [0.6.1] - 2026-12-13
+
+### Fixed
+
+- `pytz`, `gnureadline` and `whitenoise` are no longer runtime dependencies: the package does not use them (`whitenoise` is only used by the demo project and moves to the dev dependencies). `pytz = "^2024.2"` forced projects on `pytz` 2024 releases.
+- `EZTaskmanagerConfig.default_auto_field` is `BigAutoField`, as in the migrations: projects whose `DEFAULT_AUTO_FIELD` is `AutoField` no longer see a pending migration for `eztaskmanager`.
+
 ## [0.6.0] - 2026-12-13
 
 ### Changed
