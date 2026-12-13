@@ -63,12 +63,24 @@ See full documentation at http://django-eztaskmanager.rtfd.io/
     ]
     ```
 
-6. Set parameters in your settings file as below _(optional)_:
+6. With RQ, use eztaskmanager's scheduler class _(required)_: periodic tasks are rescheduled
+   by it after each run, and would run only once with another class (the system check
+   `eztaskmanager.E001` stops the project if it is missing):
+
+    ```python
+    RQ = {
+        "SCHEDULER_CLASS": "eztaskmanager.services.queues.Scheduler",
+    }
+    ```
+
+7. Set parameters in your settings file as below _(optional)_:
 
     ```python
 
     # eztaskmanager
     # EZTASKMANAGER_QUEUE_SERVICE_TYPE = 'RQ'
+    # EZTASKMANAGER_QUEUE_NAME = 'default'  # the RQ queue of the tasks, a key of RQ_QUEUES
+    # EZTASKMANAGER_JOB_TIMEOUT = None  # seconds a run may last; None: the queue's DEFAULT_TIMEOUT
     # EZTASKMANAGER_N_LINES_IN_REPORT_LOG = 10
     # EZTASKMANAGER_N_REPORTS_INLINE = 10
     # EZTASKMANAGER_SHOW_LOGVIEWER_LINK = True
@@ -78,7 +90,7 @@ See full documentation at http://django-eztaskmanager.rtfd.io/
     EZTASKMANAGER_NOTIFICATION_HANDLERS = {
         "email-errors": {
             "class": "eztaskmanager.services.notifications.EmailNotificationHandler",
-            "level": "failure",
+            "level": "failed",
             "from_email": "admin@example.com",
             "recipients": ["admin@example.com", ],
         },

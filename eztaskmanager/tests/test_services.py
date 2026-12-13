@@ -101,7 +101,8 @@ class TestRQTaskQueueService(TestCase):
             # Assert the methods were called with the right parameters
             service.scheduler.enqueue_at.assert_called_once_with(
                 mock_task.scheduling_utc,
-                mock_run_management_command, mock_task.id
+                mock_run_management_command, mock_task.id,
+                timeout=None,
             )
 
             # Assert that the task has been assigned the correct attributes
@@ -112,7 +113,9 @@ class TestRQTaskQueueService(TestCase):
             # If the task does not contain the schedule attribute, the queue.enqueue method should be called
             mock_task.scheduling = None
             service.add(mock_task)
-            service.queue.enqueue.assert_called_once_with(mock_run_management_command, mock_task.id)
+            service.queue.enqueue.assert_called_once_with(
+                mock_run_management_command, mock_task.id, job_timeout=None
+            )
 
     @patch('django_rq.get_queue', return_value=MagicMock())
     @patch('django_rq.get_scheduler', return_value=MagicMock())
@@ -136,6 +139,9 @@ class TestRQTaskQueueService(TestCase):
             )
             mock_task.interval_in_seconds = 86400
             mock_task.is_periodic = True
+            mock_task.scheduling = mock_task.scheduling_utc
+            mock_task.repetition_period = Task.REPETITION_PERIOD_DAY
+            mock_task.repetition_rate = 1
             mock_task.id = 1
 
             # mock fetch_job_with_next_time to return a demonstration value
@@ -154,11 +160,17 @@ class TestRQTaskQueueService(TestCase):
             service.add(mock_task)
 
             # Assert the methods were called with the right parameters
+            # the scheduling is in the future: the first run is at the scheduling,
+            # as a one-shot job carrying its recurrence (no rq-scheduler interval)
             service.scheduler.schedule.assert_called_once_with(
                 mock_task.scheduling_utc,
                 mock_run_management_command, [mock_task.id],
-                interval=mock_task.interval_in_seconds,
-                result_ttl=int(1.5 * mock_task.interval_in_seconds)
+                timeout=None,
+                result_ttl=-1,
+                meta={'eztaskmanager_recurrence': {
+                    'anchor': mock_task.scheduling_utc.astimezone(dt_timezone.utc).isoformat(),
+                    'period': 'day', 'rate': 1, 'tz': 'Europe/Rome',
+                }},
             )
 
             # Assert that the task has been assigned the correct attributes
@@ -169,7 +181,9 @@ class TestRQTaskQueueService(TestCase):
             # If the task does not contain the schedule attribute, the queue.enqueue method should be called
             mock_task.scheduling = False
             service.add(mock_task)
-            service.queue.enqueue.assert_called_once_with(mock_run_management_command, mock_task.id)
+            service.queue.enqueue.assert_called_once_with(
+                mock_run_management_command, mock_task.id, job_timeout=None
+            )
 
     @patch('django_rq.get_queue', return_value=MagicMock())
     @patch('django_rq.get_scheduler', return_value=MagicMock())
@@ -188,6 +202,7 @@ class TestRQTaskQueueService(TestCase):
             mock_task.scheduling_utc = timezone.make_aware(
                 datetime.strptime(mock_task.scheduling, "%Y-%m-%d %H:%M:%S")
             )
+            mock_task.is_periodic = False
             mock_run_management_command.return_value = 'Demo Value'
             mock_fetch_job_with_next_time.return_value = ('Demo Ride', 'Demo time')
 
@@ -609,6 +624,9 @@ class TestRQTaskQueueServiceDeduplication(TestCase):
             )
             mock_task.is_periodic = True
             mock_task.interval_in_seconds = 3600
+            mock_task.scheduling = mock_task.scheduling_utc
+            mock_task.repetition_period = Task.REPETITION_PERIOD_HOUR
+            mock_task.repetition_rate = 1
 
             mock_new_job = MagicMock(id='new-periodic-job-222')
             service.scheduler.schedule.return_value = mock_new_job
@@ -705,7 +723,9 @@ class TestRQTaskQueueServiceDeduplication(TestCase):
             service.scheduler.cancel.assert_called_once_with('leftover-job-888')
 
             # Assert immediate execution was queued
-            service.queue.enqueue.assert_called_once_with(mock_run_management_command, mock_task.id)
+            service.queue.enqueue.assert_called_once_with(
+                mock_run_management_command, mock_task.id, job_timeout=None
+            )
 
 
 class TestEmitNotifications(TestCase):

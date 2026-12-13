@@ -146,8 +146,15 @@ RQ_QUEUES = {
     },
 }
 
+# periodic tasks need eztaskmanager's scheduler class (system check eztaskmanager.E001)
+RQ = {
+    'SCHEDULER_CLASS': 'eztaskmanager.services.queues.Scheduler',
+}
+
 # eztaskmanager
 # EZTASKMANAGER_QUEUE_SERVICE_TYPE = 'RQ'
+# EZTASKMANAGER_QUEUE_NAME = 'default'
+# EZTASKMANAGER_JOB_TIMEOUT = None  # seconds; None: the queue's DEFAULT_TIMEOUT
 # EZTASKMANAGER_N_LINES_IN_REPORT_LOG = 10
 # EZTASKMANAGER_N_REPORTS_INLINE = 10
 # EZTASKMANAGER_SHOW_LOGVIEWER_LINK = True

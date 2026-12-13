@@ -41,4 +41,6 @@ class EZTaskmanagerConfig(AppConfig):
 
     def ready(self) -> None:
         """Run stuff when Django starts."""
+        from eztaskmanager import checks  # noqa: F401 (registers the system checks)
+
         self._register_notification_handlers()

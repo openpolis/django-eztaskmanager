@@ -132,8 +132,15 @@ Task Scheduling
 The **Scheduling** process involves the following fields:
 
 - **Scheduling**: Specify a date and time for the task's initial launch.
-- **Repetition Period**: Select a frequency for the task to repeat: *minute*, *hour*, *day*, or *month*.
+- **Repetition Period**: Select a frequency for the task to repeat: *minute*, *hour*, *day*, *week* or *month*.
 - **Repetition Rate**: Set a numerical value for the task's repetition rate.
+
+A periodic task runs at the scheduling, then every *rate* × *period* counted from the scheduling:
+the next run never depends on when the previous one started or ended, so the schedule does not drift.
+Days, weeks and months follow the wall clock of the project's time zone (``TIME_ZONE``): a daily task
+at 07:15 runs at 07:15 in winter and in summer. A monthly task keeps the day of the scheduling, or the
+last day of shorter months (a task scheduled on the 31st runs on April 30). Minutes and hours are
+counted in absolute time. If the scheduling is in the past, the task starts at its next occurrence.
 
 - To **schedule a one-time future task**: Set the scheduling field to a future time and press the start button.
 - To **schedule a recurring future task**: Set both scheduling and repetition fields, then press the start button.

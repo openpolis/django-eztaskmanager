@@ -137,6 +137,8 @@ All settings are optional and prefixed with `EZTASKMANAGER_`:
 - `EZTASKMANAGER_N_REPORTS_INLINE`: Number of reports shown inline (default: 5)
 - `EZTASKMANAGER_SHOW_LOGVIEWER_LINK`: Show log viewer links (default: True)
 - `EZTASKMANAGER_BASE_URL`: Base URL for notification links (default: None)
+- `EZTASKMANAGER_QUEUE_NAME`: RQ queue of the tasks (default: 'default')
+- `EZTASKMANAGER_JOB_TIMEOUT`: max seconds of a run (default: None, the queue's DEFAULT_TIMEOUT)
 - `EZTASKMANAGER_NOTIFICATION_HANDLERS`: Dict of notification handler configs (default: {})
 
 ## Important Implementation Details
@@ -148,9 +150,9 @@ All settings are optional and prefixed with `EZTASKMANAGER_`:
 - `complete_args` property returns flat list for `call_command()`
 
 **Queue Integration**:
-- RQ uses `django_rq.get_queue('default')` and `get_scheduler('default')`
+- RQ uses `django_rq.get_queue(EZTASKMANAGER_QUEUE_NAME)` and `get_scheduler(EZTASKMANAGER_QUEUE_NAME)` (default `'default'`)
 - Scheduled jobs store `scheduled_job_id` for cancellation
-- Periodic tasks use `scheduler.schedule()` with interval
+- Periodic tasks are one-shot `scheduler.schedule()` jobs carrying their recurrence in `job.meta['eztaskmanager_recurrence']`; `eztaskmanager.services.queues.Scheduler` (required as `RQ['SCHEDULER_CLASS']`, system check `eztaskmanager.E001`) puts them back at the next occurrence computed by `services/recurrence.py` (from the anchor, on the `TIME_ZONE` wall clock for day/week/month)
 - Point tasks use `scheduler.enqueue_at()` for one-time execution
 
 **Database Logging**:

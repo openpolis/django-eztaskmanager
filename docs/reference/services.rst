@@ -6,5 +6,6 @@ services
 
     services.init
     services.queues
+    services.recurrence
     services.logger
     services.notifications
